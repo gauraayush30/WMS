@@ -322,3 +322,156 @@ def set_replenishment_settings(sku_id: str, settings: dict) -> dict:
                 "Please ensure the database has been properly initialized."
             )
         raise ValueError(f"Error saving replenishment settings: {str(e)}")
+
+
+def get_product_metrics(start_date, end_date) -> list[dict]:
+    
+    query = text("""
+                 SELECT sku_id, sku_name, SUM(sales_qty) AS total_sales, SUM(purchase_qty) AS total_purchases
+                 FROM inventory_sales
+                 WHERE sale_date BETWEEN :start_date AND :end_date
+                 GROUP BY sku_id, sku_name
+                 ORDER BY total_sales DESC
+                 """)
+    
+    with engine.connect() as conn:
+        rows = conn.execute(query, {"start_date": start_date, "end_date": end_date}).mappings().all()
+    return [dict(r) for r in rows]
+
+
+# ── User management ───────────────────────────────────────────────────────────
+
+def create_user(name: str, email: str, hashed_password: str) -> dict:
+    """Insert a new user and return the created record."""
+    query = text("""
+        INSERT INTO users (name, email, hashed_password)
+        VALUES (:name, :email, :hashed_password)
+        RETURNING id, name, email, is_active, created_at
+    """)
+    with engine.begin() as conn:
+        row = conn.execute(query, {
+            "name": name,
+            "email": email,
+            "hashed_password": hashed_password,
+        }).mappings().first()
+    return dict(row)
+
+
+def get_user_by_email(email: str) -> dict | None:
+    """Return a user row by email, or None if not found."""
+    query = text("""
+        SELECT id, name, email, hashed_password, is_active, created_at
+        FROM users
+        WHERE email = :email
+        LIMIT 1
+    """)
+    with engine.connect() as conn:
+        row = conn.execute(query, {"email": email}).mappings().fetchone()
+    return dict(row) if row else None
+
+
+def get_user_by_id(user_id: int) -> dict | None:
+    """Return a user row by id, or None if not found."""
+    query = text("""
+        SELECT id, name, email, is_active, created_at
+        FROM users
+        WHERE id = :user_id
+        LIMIT 1
+    """)
+    with engine.connect() as conn:
+        row = conn.execute(query, {"user_id": user_id}).mappings().fetchone()
+    return dict(row) if row else None
+
+
+# ── Alert settings ────────────────────────────────────────────────────────────
+
+def get_alert_settings(user_id: int) -> dict:
+    """Return alert settings for a user (creates defaults if missing)."""
+    query = text("""
+        SELECT user_id, alerts_enabled, last_alert_sent, updated_at
+        FROM alert_settings
+        WHERE user_id = :user_id
+        LIMIT 1
+    """)
+    with engine.connect() as conn:
+        row = conn.execute(query, {"user_id": user_id}).mappings().fetchone()
+    if row:
+        return {
+            "user_id": row["user_id"],
+            "alerts_enabled": row["alerts_enabled"],
+            "last_alert_sent": str(row["last_alert_sent"]) if row["last_alert_sent"] else None,
+            "updated_at": str(row["updated_at"]),
+        }
+    return {"user_id": user_id, "alerts_enabled": False, "last_alert_sent": None, "updated_at": None}
+
+
+def set_alert_settings(user_id: int, alerts_enabled: bool) -> dict:
+    """Upsert alert settings for a user."""
+    query = text("""
+        INSERT INTO alert_settings (user_id, alerts_enabled, updated_at)
+        VALUES (:user_id, :alerts_enabled, NOW())
+        ON CONFLICT (user_id)
+        DO UPDATE SET alerts_enabled = EXCLUDED.alerts_enabled, updated_at = NOW()
+        RETURNING user_id, alerts_enabled, last_alert_sent, updated_at
+    """)
+    with engine.begin() as conn:
+        row = conn.execute(query, {"user_id": user_id, "alerts_enabled": alerts_enabled}).mappings().first()
+    return {
+        "user_id": row["user_id"],
+        "alerts_enabled": row["alerts_enabled"],
+        "last_alert_sent": str(row["last_alert_sent"]) if row["last_alert_sent"] else None,
+        "updated_at": str(row["updated_at"]),
+    }
+
+
+def update_last_alert_sent(user_id: int) -> None:
+    """Mark the current time as when the last alert was sent."""
+    query = text("""
+        UPDATE alert_settings SET last_alert_sent = NOW(), updated_at = NOW()
+        WHERE user_id = :user_id
+    """)
+    with engine.begin() as conn:
+        conn.execute(query, {"user_id": user_id})
+
+
+def get_all_users_with_alerts_enabled() -> list[dict]:
+    """Return all users who have alerts enabled, joined with their email."""
+    query = text("""
+        SELECT u.id, u.name, u.email, a.last_alert_sent
+        FROM users u
+        INNER JOIN alert_settings a ON a.user_id = u.id
+        WHERE a.alerts_enabled = TRUE AND u.is_active = TRUE
+    """)
+    with engine.connect() as conn:
+        rows = conn.execute(query).mappings().all()
+    return [dict(r) for r in rows]
+
+
+def get_at_risk_skus() -> list[dict]:
+    """
+    Return ALL SKUs with their current stock and replenishment settings.
+    Uses defaults when no custom replenishment settings exist.
+    The caller (main.py) applies forecast-based filtering.
+    """
+    query = text("""
+        SELECT
+            s.sku_id,
+            s.sku_name,
+            s.stock_level AS current_stock,
+            COALESCE(r.reorder_point, 50)       AS reorder_point,
+            COALESCE(r.safety_stock, 25)         AS safety_stock,
+            COALESCE(r.lead_time_days, 7)        AS lead_time_days,
+            COALESCE(r.min_order_qty, 10)        AS min_order_qty,
+            COALESCE(r.target_stock_level, 150)  AS target_stock_level
+        FROM (
+            SELECT DISTINCT ON (sku_id)
+                sku_id, sku_name, stock_level
+            FROM inventory_sales
+            ORDER BY sku_id, sale_date DESC, id DESC
+        ) s
+        LEFT JOIN replenishment_settings r ON r.sku_id = s.sku_id
+        ORDER BY s.stock_level ASC
+    """)
+    with engine.connect() as conn:
+        rows = conn.execute(query).mappings().all()
+    return [dict(r) for r in rows]

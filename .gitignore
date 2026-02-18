@@ -24,6 +24,6 @@ yarn-debug.log*
 yarn-error.log*
 
 
-.venv
+venv
 __pycache__/
 *.pyc

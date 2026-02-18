@@ -14,7 +14,10 @@ function Controls({
   loading,
 }) {
   const showDayControls =
-    activeTab !== "transaction" && activeTab !== "replenishment";
+    activeTab !== "transaction" &&
+    activeTab !== "replenishment" &&
+    activeTab !== "metrics" &&
+    activeTab !== "alerts";
 
   return (
     <div className="controls">
@@ -34,15 +37,19 @@ function Controls({
       </div>
 
       <div className="tab-group">
-        {["history", "forecast", "replenishment", "transaction"].map((tab) => (
+        {["history", "forecast", "replenishment", "transaction", "metrics", "alerts"].map((tab) => (
           <button
             key={tab}
             className={`tab ${activeTab === tab ? "active" : ""}`}
             onClick={() => onTabChange(tab)}
           >
             {tab === "transaction"
-              ? "Record Transaction"
-              : tab.charAt(0).toUpperCase() + tab.slice(1)}
+              ? "Transactions"
+              : tab === "metrics"
+                ? "Product Metrics"
+                : tab === "alerts"
+                  ? "🔔 Alerts"
+                  : tab.charAt(0).toUpperCase() + tab.slice(1)}
           </button>
         ))}
       </div>

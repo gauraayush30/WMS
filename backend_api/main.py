@@ -1,11 +1,20 @@
 print("THIS FILE IS RUNNING")
 
-from fastapi import FastAPI, Query, HTTPException, status
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, Query, HTTPException, status, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 import joblib
 import pandas as pd
 from datetime import date, timedelta
+
+import migrations
+from auth import (
+    hash_password,
+    verify_password,
+    create_access_token,
+    get_current_user_id,
+)
 
 from db import (
     get_all_skus,
@@ -14,10 +23,29 @@ from db import (
     record_transaction,
     get_replenishment_settings,
     set_replenishment_settings,
+    get_product_metrics as db_get_product_metrics,
+    create_user,
+    get_user_by_email,
+    get_user_by_id,
+    get_alert_settings as db_get_alert_settings,
+    set_alert_settings as db_set_alert_settings,
+    get_at_risk_skus,
 )
 from replenishment import ReplenishmentRecommendationEngine
+from scheduler import create_scheduler, run_stock_alert_job
 
-app = FastAPI()
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Run startup tasks (migrations) before the app begins serving requests."""
+    migrations.run_all()
+    scheduler = create_scheduler()
+    scheduler.start()
+    yield
+    scheduler.shutdown()
+
+
+app = FastAPI(lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -114,6 +142,84 @@ FEATURES = [
     "day_of_week", "month", "day_of_month",
     "day_of_year", "is_weekend", "week_of_year",
 ]
+
+
+def compute_at_risk_skus() -> list[dict]:
+    """
+    Compute at-risk SKUs using the forecast model – mirrors the
+    replenishment-recommendation logic but runs across *all* SKUs.
+
+    Steps for each SKU:
+    1. Fetch current stock and replenishment settings (defaults if none).
+    2. Generate a demand forecast over (lead_time + 7) days.
+    3. Use ReplenishmentRecommendationEngine to decide if reorder is needed.
+    4. Return only SKUs where reorder_needed is True.
+    """
+    all_skus = get_at_risk_skus()       # returns every SKU with settings
+    today = date.today()
+    at_risk: list[dict] = []
+
+    for sku in all_skus:
+        sku_id = sku["sku_id"]
+
+        # Skip SKUs that have no trained model
+        if sku_id not in models:
+            continue
+
+        model = models[sku_id]
+        lead_time = sku["lead_time_days"]
+        forecast_days = lead_time + 7
+
+        # Build feature rows for the forecast window
+        future_dates = [today + timedelta(days=i) for i in range(1, forecast_days + 1)]
+        rows = []
+        for d in future_dates:
+            rows.append({
+                "day_of_week":  d.weekday(),
+                "month":        d.month,
+                "day_of_month": d.day,
+                "day_of_year":  d.timetuple().tm_yday,
+                "is_weekend":   1 if d.weekday() >= 5 else 0,
+                "week_of_year": d.isocalendar()[1],
+            })
+
+        X_future = pd.DataFrame(rows)[FEATURES]
+        predictions = model.predict(X_future)
+        forecasted_demand = [max(0, float(p)) for p in predictions]
+
+        # Use the same engine as the replenishment-recommendation endpoint
+        rec = ReplenishmentRecommendationEngine.calculate_recommendation(
+            current_stock=sku["current_stock"],
+            forecasted_demand_days=forecasted_demand,
+            lead_time_days=lead_time,
+            min_order_qty=sku["min_order_qty"],
+            reorder_point=sku["reorder_point"],
+            safety_stock=sku["safety_stock"],
+            target_stock_level=sku["target_stock_level"],
+        )
+
+        if rec["reorder_needed"]:
+            at_risk.append({
+                # Fields the frontend already expects
+                "sku_id":              sku["sku_id"],
+                "sku_name":            sku["sku_name"],
+                "current_stock":       sku["current_stock"],
+                "reorder_point":       sku["reorder_point"],
+                "safety_stock":        sku["safety_stock"],
+                "lead_time_days":      lead_time,
+                "target_stock_level":  sku["target_stock_level"],
+                # Extra forecast-driven data
+                "projected_stock":     rec["projected_stock_at_lead_time"],
+                "demand_during_lead_time": rec["demand_during_lead_time"],
+                "order_quantity":      rec["order_quantity"],
+                "urgency":             rec["urgency"],
+                "message":             rec["message"],
+            })
+
+    # Sort by urgency: CRITICAL > HIGH > MEDIUM > LOW
+    urgency_order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+    at_risk.sort(key=lambda x: (urgency_order.get(x["urgency"], 99), x["current_stock"]))
+    return at_risk
 
 
 @app.get("/")
@@ -362,3 +468,154 @@ def replenishment_recommendation(sku_id: str = Query(...), days: int = Query(14)
         )
     
 
+@app.get("/product-metrics")
+def product_metrics_endpoint(start_date: str = Query(...), end_date: str = Query(...)):
+    try:
+        metrics = db_get_product_metrics(start_date, end_date)
+        return {"metrics": metrics}
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error fetching product metrics: {str(e)}"
+        )
+
+
+# ============================================================================
+# AUTH MODELS
+# ============================================================================
+
+class RegisterRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+    email: str = Field(..., description="User email address")
+    password: str = Field(..., min_length=6, description="Password (min 6 chars)")
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+# ============================================================================
+# AUTH ENDPOINTS
+# ============================================================================
+
+@app.post("/auth/register", status_code=status.HTTP_201_CREATED)
+def register(req: RegisterRequest):
+    """Register a new user. Returns a JWT token on success."""
+    print(0)
+    existing = get_user_by_email(req.email)
+    print(1)
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists",
+        )
+    hashed = hash_password(req.password)
+    print(hashed)
+    try:
+        user = create_user(req.name, req.email, hashed)
+        print(user)
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error creating account: {str(e)}",
+        )
+    token = create_access_token({"sub": str(user["id"])})
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user": {"id": user["id"], "name": user["name"], "email": user["email"]},
+    }
+
+
+@app.post("/auth/login")
+def login(req: LoginRequest):
+    """Authenticate a user. Returns a JWT token on success."""
+    user = get_user_by_email(req.email)
+    if not user or not verify_password(req.password, user["hashed_password"]):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password",
+        )
+    if not user["is_active"]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account is disabled",
+        )
+    token = create_access_token({"sub": str(user["id"])})
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user": {"id": user["id"], "name": user["name"], "email": user["email"]},
+    }
+
+
+@app.get("/auth/me")
+def me(user_id: int = Depends(get_current_user_id)):
+    """Return the currently authenticated user's profile."""
+    user = get_user_by_id(user_id)
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    return user
+
+
+# ============================================================================
+# ALERT ENDPOINTS
+# ============================================================================
+
+@app.get("/alerts/settings")
+def get_alert_settings_endpoint(user_id: int = Depends(get_current_user_id)):
+    """Get the current user's alert settings."""
+    try:
+        return db_get_alert_settings(user_id)
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error fetching alert settings: {str(e)}",
+        )
+
+
+class AlertSettingsUpdate(BaseModel):
+    alerts_enabled: bool
+
+
+@app.post("/alerts/settings")
+def set_alert_settings_endpoint(
+    body: AlertSettingsUpdate,
+    user_id: int = Depends(get_current_user_id),
+):
+    """Enable or disable stock alerts for the current user."""
+    try:
+        return db_set_alert_settings(user_id, body.alerts_enabled)
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error saving alert settings: {str(e)}",
+        )
+
+
+@app.get("/alerts/at-risk")
+def at_risk_skus(user_id: int = Depends(get_current_user_id)):
+    """
+    Return SKUs that are at risk based on forecasted demand.
+
+    For each SKU, runs the prediction model over the lead-time window,
+    projects the stock level, and flags it if the projected stock falls
+    at or below the reorder point (same logic as replenishment
+    recommendations).
+    """
+    try:
+        return {"at_risk": compute_at_risk_skus()}
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error fetching at-risk SKUs: {str(e)}",
+        )
+
+
+@app.post("/alerts/send-now", status_code=status.HTTP_202_ACCEPTED)
+async def send_alerts_now(user_id: int = Depends(get_current_user_id)):
+    """Manually trigger the alert job immediately (useful for testing)."""
+    import asyncio
+    asyncio.create_task(run_stock_alert_job())
+    return {"message": "Alert job triggered"}

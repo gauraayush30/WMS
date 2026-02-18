@@ -7,6 +7,7 @@ import {
   LinearScale,
   PointElement,
   LineElement,
+  BarElement,
   Tooltip,
   Legend,
   Filler,
@@ -18,12 +19,18 @@ import ForecastTab from "./components/ForecastTab";
 import HistoryTab from "./components/HistoryTab";
 import TransactionTab from "./components/TransactionTab";
 import ReplenishmentTab from "./components/ReplenishmentTab";
+import ProductMetricsTab from "./components/ProductMetricsTab";
+import AlertsTab from "./components/AlertsTab";
+import LoginPage from "./pages/LoginPage";
+import RegisterPage from "./pages/RegisterPage";
+import { AuthProvider, useAuth } from "./context/AuthContext";
 
 ChartJS.register(
   CategoryScale,
   LinearScale,
   PointElement,
   LineElement,
+  BarElement,
   Tooltip,
   Legend,
   Filler
@@ -31,7 +38,34 @@ ChartJS.register(
 
 const API = "http://127.0.0.1:8000";
 
+function AppInner() {
+  const { user, authLoading } = useAuth();
+  const [authView, setAuthView] = useState("login"); // "login" | "register"
+
+  // Show blank while restoring session
+  if (authLoading) return null;
+
+  // Show auth pages if not logged in
+  if (!user) {
+    return authView === "login" ? (
+      <LoginPage onSwitchToRegister={() => setAuthView("register")} />
+    ) : (
+      <RegisterPage onSwitchToLogin={() => setAuthView("login")} />
+    );
+  }
+
+  return <AppMain />;
+}
+
 function App() {
+  return (
+    <AuthProvider>
+      <AppInner />
+    </AuthProvider>
+  );
+}
+
+function AppMain() {
   const [skus, setSkus] = useState([]);
   const [selectedSku, setSelectedSku] = useState("");
   const [activeTab, setActiveTab] = useState("forecast");
@@ -319,6 +353,10 @@ function App() {
           onRefresh={fetchReplenishment}
         />
       )}
+
+      {activeTab === "metrics" && <ProductMetricsTab />}
+
+      {activeTab === "alerts" && <AlertsTab />}
     </div>
   );
 }
