@@ -19,25 +19,36 @@ function Controls({
     activeTab !== "metrics" &&
     activeTab !== "alerts";
 
+  const showSkuSelect = activeTab !== "metrics" && activeTab !== "alerts";
+
   return (
     <div className="controls">
-      <div className="control-group">
-        <label htmlFor="sku-select">SKU</label>
-        <select
-          id="sku-select"
-          value={selectedSku}
-          onChange={(e) => onSkuChange(e.target.value)}
-        >
-          {skus.map((s) => (
-            <option key={s.sku_id} value={s.sku_id}>
-              {s.sku_id} — {s.sku_name}
-            </option>
-          ))}
-        </select>
-      </div>
+      {showSkuSelect && (
+        <div className="control-group">
+          <label htmlFor="sku-select">SKU</label>
+          <select
+            id="sku-select"
+            value={selectedSku}
+            onChange={(e) => onSkuChange(e.target.value)}
+          >
+            {skus.map((s) => (
+              <option key={s.sku_id} value={s.sku_id}>
+                {s.sku_id} — {s.sku_name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       <div className="tab-group">
-        {["history", "forecast", "replenishment", "transaction", "metrics", "alerts"].map((tab) => (
+        {[
+          "history",
+          "forecast",
+          "replenishment",
+          "transaction",
+          "metrics",
+          "alerts",
+        ].map((tab) => (
           <button
             key={tab}
             className={`tab ${activeTab === tab ? "active" : ""}`}
@@ -80,7 +91,7 @@ function Controls({
                       {d}d
                     </button>
                   );
-                }
+                },
               )}
             </div>
           </div>

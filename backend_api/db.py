@@ -339,6 +339,93 @@ def get_product_metrics(start_date, end_date) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def get_daily_actual_sales(start_date: str, end_date: str) -> list[dict]:
+    """Return daily total sales per SKU between two dates."""
+    query = text("""
+        SELECT sale_date, sku_id, sku_name, SUM(sales_qty) AS actual_sales
+        FROM inventory_sales
+        WHERE sale_date BETWEEN :start_date AND :end_date
+        GROUP BY sale_date, sku_id, sku_name
+        ORDER BY sku_id, sale_date
+    """)
+    with engine.connect() as conn:
+        rows = conn.execute(query, {"start_date": start_date, "end_date": end_date}).mappings().all()
+    return [
+        {
+            "date": str(r["sale_date"]),
+            "sku_id": r["sku_id"],
+            "sku_name": r["sku_name"],
+            "actual_sales": int(r["actual_sales"]),
+        }
+        for r in rows
+    ]
+
+
+def get_daily_transaction_counts(start_date: str, end_date: str) -> list[dict]:
+    """Return the number of transaction rows per day per SKU."""
+    query = text("""
+        SELECT sale_date, sku_id, COUNT(*)::int AS tx_count
+        FROM inventory_sales
+        WHERE sale_date BETWEEN :start_date AND :end_date
+        GROUP BY sale_date, sku_id
+        ORDER BY sku_id, sale_date
+    """)
+    with engine.connect() as conn:
+        rows = conn.execute(query, {"start_date": start_date, "end_date": end_date}).mappings().all()
+    return [
+        {
+            "date": str(r["sale_date"]),
+            "sku_id": r["sku_id"],
+            "tx_count": int(r["tx_count"]),
+        }
+        for r in rows
+    ]
+
+
+def get_purchase_report(start_date: str, end_date: str) -> list[dict]:
+    """Return purchase transactions (purchase_qty > 0) between two dates."""
+    query = text("""
+        SELECT sale_date AS transaction_date, sku_id, sku_name, purchase_qty AS stock_adjustment_qty
+        FROM inventory_sales
+        WHERE sale_date BETWEEN :start_date AND :end_date
+          AND purchase_qty > 0
+        ORDER BY sale_date, sku_id
+    """)
+    with engine.connect() as conn:
+        rows = conn.execute(query, {"start_date": start_date, "end_date": end_date}).mappings().all()
+    return [
+        {
+            "transaction_date": str(r["transaction_date"]),
+            "sku_id": r["sku_id"],
+            "sku_name": r["sku_name"],
+            "stock_adjustment_qty": int(r["stock_adjustment_qty"]),
+        }
+        for r in rows
+    ]
+
+
+def get_sales_report(start_date: str, end_date: str) -> list[dict]:
+    """Return sales transactions (sales_qty > 0) between two dates."""
+    query = text("""
+        SELECT sale_date AS transaction_date, sku_id, sku_name, sales_qty AS stock_adjustment_qty
+        FROM inventory_sales
+        WHERE sale_date BETWEEN :start_date AND :end_date
+          AND sales_qty > 0
+        ORDER BY sale_date, sku_id
+    """)
+    with engine.connect() as conn:
+        rows = conn.execute(query, {"start_date": start_date, "end_date": end_date}).mappings().all()
+    return [
+        {
+            "transaction_date": str(r["transaction_date"]),
+            "sku_id": r["sku_id"],
+            "sku_name": r["sku_name"],
+            "stock_adjustment_qty": int(r["stock_adjustment_qty"]),
+        }
+        for r in rows
+    ]
+
+
 # ── User management ───────────────────────────────────────────────────────────
 
 def create_user(name: str, email: str, hashed_password: str) -> dict:

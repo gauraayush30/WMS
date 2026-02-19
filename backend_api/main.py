@@ -24,6 +24,9 @@ from db import (
     get_replenishment_settings,
     set_replenishment_settings,
     get_product_metrics as db_get_product_metrics,
+    get_purchase_report as db_get_purchase_report,
+    get_sales_report as db_get_sales_report,
+    get_daily_actual_sales as db_get_daily_actual_sales,
     create_user,
     get_user_by_email,
     get_user_by_id,
@@ -477,6 +480,149 @@ def product_metrics_endpoint(start_date: str = Query(...), end_date: str = Query
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error fetching product metrics: {str(e)}"
+        )
+
+
+@app.get("/reports/purchases")
+def purchase_report(start_date: str = Query(...), end_date: str = Query(...)):
+    """Return purchase transactions between two dates."""
+    try:
+        rows = db_get_purchase_report(start_date, end_date)
+        return {"report": rows}
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error fetching purchase report: {str(e)}"
+        )
+
+
+@app.get("/reports/sales")
+def sales_report(start_date: str = Query(...), end_date: str = Query(...)):
+    """Return sales transactions between two dates."""
+    try:
+        rows = db_get_sales_report(start_date, end_date)
+        return {"report": rows}
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error fetching sales report: {str(e)}"
+        )
+
+
+@app.get("/forecast-accuracy")
+def forecast_accuracy(start_date: str = Query(...), end_date: str = Query(...)):
+    """
+    Compare actual vs predicted sales for all SKUs in a date range.
+    Uses the trained model to generate predictions for each date,
+    then compares with actual sales from the database.
+
+    Accuracy is computed using WMAPE (Weighted Mean Absolute Percentage Error):
+        WMAPE = sum(|actual_i - predicted_i|) / sum(actual_i) * 100
+    This is the industry-standard metric for demand forecasting.
+    """
+    try:
+        # Get actual daily sales (aggregated per day per SKU)
+        actuals = db_get_daily_actual_sales(start_date, end_date)
+
+        # Also get the number of transactions per day per SKU so we can
+        # scale the model's per-row prediction to a daily total.
+        from db import get_daily_transaction_counts as db_get_daily_tx_counts
+
+        tx_counts = db_get_daily_tx_counts(start_date, end_date)
+        # tx_counts: list of {date, sku_id, tx_count}
+        tx_lookup: dict[str, dict[str, int]] = {}
+        for row in tx_counts:
+            tx_lookup.setdefault(row["sku_id"], {})[row["date"]] = row["tx_count"]
+
+        # Group actuals by SKU
+        sku_actuals: dict[str, dict] = {}
+        for row in actuals:
+            sid = row["sku_id"]
+            if sid not in sku_actuals:
+                sku_actuals[sid] = {"sku_name": row["sku_name"], "days": {}}
+            sku_actuals[sid]["days"][row["date"]] = row["actual_sales"]
+
+        # Build date list
+        from datetime import datetime
+        d_start = datetime.strptime(start_date, "%Y-%m-%d").date()
+        d_end = datetime.strptime(end_date, "%Y-%m-%d").date()
+        all_dates = []
+        d = d_start
+        while d <= d_end:
+            all_dates.append(d)
+            d += timedelta(days=1)
+
+        if not all_dates:
+            return {"comparison": []}
+
+        # Build feature matrix once for all dates
+        feature_rows = []
+        for d in all_dates:
+            feature_rows.append({
+                "day_of_week":  d.weekday(),
+                "month":        d.month,
+                "day_of_month": d.day,
+                "day_of_year":  d.timetuple().tm_yday,
+                "is_weekend":   1 if d.weekday() >= 5 else 0,
+                "week_of_year": d.isocalendar()[1],
+            })
+        X = pd.DataFrame(feature_rows)[FEATURES]
+
+        results = []
+        for sku_id, info in sku_actuals.items():
+            if sku_id not in models:
+                continue
+
+            model = models[sku_id]
+            predictions = model.predict(X)
+
+            total_actual = 0
+            total_predicted = 0
+            sum_abs_error = 0
+
+            sku_tx = tx_lookup.get(sku_id, {})
+
+            for i, d in enumerate(all_dates):
+                date_str = d.strftime("%Y-%m-%d")
+                actual = info["days"].get(date_str, 0)
+                # The model predicts per-transaction sales. Multiply by
+                # the number of transactions that day to get a daily total.
+                raw_pred = max(0, float(predictions[i]))
+                n_tx = sku_tx.get(date_str, 1)  # fallback to 1 if no data
+                predicted = round(raw_pred * n_tx, 2)
+
+                total_actual += actual
+                total_predicted += predicted
+                sum_abs_error += abs(actual - predicted)
+
+            n_days = len(all_dates)
+            mae = round(sum_abs_error / n_days, 2) if n_days else 0
+
+            # WMAPE = sum(|actual - predicted|) / sum(actual) * 100
+            if total_actual > 0:
+                wmape = round(sum_abs_error / total_actual * 100, 2)
+            else:
+                wmape = 0.0 if total_predicted == 0 else 100.0
+
+            accuracy = round(max(0, 100 - wmape), 2)
+
+            results.append({
+                "sku_id": sku_id,
+                "sku_name": info["sku_name"],
+                "total_actual_sales": total_actual,
+                "total_predicted_sales": round(total_predicted, 2),
+                "mae": mae,
+                "mape": wmape,
+                "accuracy_pct": accuracy,
+            })
+
+        results.sort(key=lambda x: x["accuracy_pct"], reverse=True)
+        return {"comparison": results}
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error computing forecast accuracy: {str(e)}"
         )
 
 

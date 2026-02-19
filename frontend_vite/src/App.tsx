@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback } from "react";
 import "./App.css";
 
 import {
@@ -13,16 +13,16 @@ import {
   Filler,
 } from "chart.js";
 
-import Header from "./components/Header";
-import Controls from "./components/Controls";
-import ForecastTab from "./components/ForecastTab";
-import HistoryTab from "./components/HistoryTab";
-import TransactionTab from "./components/TransactionTab";
-import ReplenishmentTab from "./components/ReplenishmentTab";
-import ProductMetricsTab from "./components/ProductMetricsTab";
-import AlertsTab from "./components/AlertsTab";
-import LoginPage from "./pages/LoginPage";
-import RegisterPage from "./pages/RegisterPage";
+import Header from "./components/Header.tsx";
+import Controls from "./components/Controls.tsx";
+import ForecastTab from "./components/ForecastTab.tsx";
+import HistoryTab from "./components/HistoryTab.tsx";
+import TransactionTab from "./components/TransactionTab.tsx";
+import ReplenishmentTab from "./components/ReplenishmentTab.tsx";
+import ProductMetricsTab from "./components/ProductMetricsTab.tsx";
+import AlertsTab from "./components/AlertsTab.tsx";
+import LoginPage from "./pages/LoginPage.tsx";
+import RegisterPage from "./pages/RegisterPage.tsx";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 
 ChartJS.register(

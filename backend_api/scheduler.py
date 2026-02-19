@@ -128,7 +128,8 @@ def send_alert_email(to_email: str, name: str, at_risk: list[dict]) -> None:
     </div>"""
 
     msg = MIMEMultipart("mixed")
-    msg["From"]    = mail_from
+    mail_og_user = os.getenv("MAIL_USER", "")
+    msg["From"]    = mail_og_user
     msg["To"]      = to_email
     msg["Subject"] = subject
     msg.attach(MIMEText(html_body, "html"))
@@ -146,7 +147,7 @@ def send_alert_email(to_email: str, name: str, at_risk: list[dict]) -> None:
         server.ehlo()
         server.starttls()
         server.login(mail_user, mail_pass)
-        server.sendmail(mail_from, to_email, msg.as_string())
+        server.sendmail(mail_og_user, to_email, msg.as_string())
 
     logger.info("Alert email sent to %s", to_email)
     print(f"[scheduler] Alert email sent to {to_email}")
