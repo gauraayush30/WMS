@@ -213,21 +213,21 @@ function AlertsTab() {
                   <div className="risk-stats">
                     <div className="risk-stat">
                       <span className="risk-stat-label">Current Stock</span>
-                      <span className="risk-stat-value">{item.current_stock}</span>
+                      <span className="risk-stat-value">{item.current_stock} units</span>
                     </div>
                     <div className="risk-stat">
                       <span className="risk-stat-label">Projected Stock</span>
-                      <span className="risk-stat-value risk-stock">{item.projected_stock}</span>
+                      <span className="risk-stat-value risk-stock">{item.projected_stock} units</span>
                     </div>
                     <div className="risk-stat">
                       <span className="risk-stat-label">Forecast Demand</span>
-                      <span className="risk-stat-value">{Math.round(item.demand_during_lead_time)}</span>
+                      <span className="risk-stat-value">{Math.round(item.demand_during_lead_time)} units</span>
                     </div>
                   </div>
                   <div className="risk-stats">
                     <div className="risk-stat">
                       <span className="risk-stat-label">Reorder at</span>
-                      <span className="risk-stat-value">{item.reorder_point}</span>
+                      <span className="risk-stat-value">{item.reorder_point} units</span>
                     </div>
                     <div className="risk-stat">
                       <span className="risk-stat-label">Lead time</span>
@@ -235,7 +235,7 @@ function AlertsTab() {
                     </div>
                     <div className="risk-stat">
                       <span className="risk-stat-label">Order Qty</span>
-                      <span className="risk-stat-value" style={{ color: "#1976d2", fontWeight: 700 }}>{item.order_quantity}</span>
+                      <span className="risk-stat-value" style={{ color: "#1976d2", fontWeight: 700 }}>{item.order_quantity} units</span>
                     </div>
                   </div>
                   {/* Stock bar — shows projected stock vs target */}
@@ -279,12 +279,12 @@ function AlertsTab() {
                     <tr key={i}>
                       <td>{item.sku_id}</td>
                       <td>{item.sku_name}</td>
-                      <td>{item.current_stock}</td>
-                      <td style={{ fontWeight: 700, color: "#dc2626" }}>{item.projected_stock}</td>
-                      <td>{Math.round(item.demand_during_lead_time)}</td>
-                      <td>{item.reorder_point}</td>
+                      <td>{item.current_stock} units</td>
+                      <td style={{ fontWeight: 700, color: "#dc2626" }}>{item.projected_stock} units</td>
+                      <td>{Math.round(item.demand_during_lead_time)} units</td>
+                      <td>{item.reorder_point} units</td>
                       <td>{item.lead_time_days}d</td>
-                      <td style={{ fontWeight: 700, color: "#1976d2" }}>{item.order_quantity}</td>
+                      <td style={{ fontWeight: 700, color: "#1976d2" }}>{item.order_quantity} units</td>
                       <td>
                         <span className={`risk-badge ${urgencyClass(item)}`}>
                           {urgencyLabel(item)}

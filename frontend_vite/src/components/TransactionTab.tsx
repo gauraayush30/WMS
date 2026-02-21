@@ -87,7 +87,7 @@ function TransactionTab({
           <div className="transaction-stats">
             <div className="stat-item">
               <span className="stat-label">Current Stock</span>
-              <span className="stat-value">{skuInfo.current_stock}</span>
+              <span className="stat-value">{skuInfo.current_stock} units</span>
             </div>
             <div className="stat-item">
               <span className="stat-label">SKU Name</span>

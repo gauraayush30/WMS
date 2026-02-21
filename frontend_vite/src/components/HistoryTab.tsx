@@ -32,8 +32,24 @@ function HistoryTab({ data, meta, skuInfo, loading }) {
 
   const chartOpts = {
     responsive: true,
-    plugins: { legend: { position: "top" } },
-    scales: { y: { beginAtZero: true } },
+    plugins: { legend: { position: "top" }, title: { display: true, text: "Sales and Stock History" } },
+    scales: {
+      x: {
+        title: {
+          display: true,
+          text: 'Timestamps', // X-axis label
+        },
+        // ... other x-axis configurations like ticks, etc.
+      },
+      y: {
+        title: {
+          display: true,
+          text: 'Quantity', // Y-axis label
+        },
+        beginAtZero: true, // Common option to start the y-axis at zero
+        // ... other y-axis configurations
+      },
+    },
   };
 
   return (
@@ -73,9 +89,9 @@ function HistoryTab({ data, meta, skuInfo, loading }) {
             {data.map((item, i) => (
               <tr key={i}>
                 <td>{item.date}</td>
-                <td>{item.sales_qty}</td>
-                <td>{item.purchase_qty}</td>
-                <td>{item.stock_level}</td>
+                <td>{item.sales_qty} units</td>
+                <td>{item.purchase_qty} units</td>
+                <td>{item.stock_level} units</td>
               </tr>
             ))}
           </tbody>

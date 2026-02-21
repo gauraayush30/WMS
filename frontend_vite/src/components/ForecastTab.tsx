@@ -22,10 +22,25 @@ function ForecastTab({ data, meta, loading }) {
 
   const chartOpts = {
     responsive: true,
-    plugins: { legend: { position: "top" } },
-    scales: { y: { beginAtZero: true } },
+    plugins: { legend: { position: "top" }, title: { display: true, text: "Forecasted Sales" } },
+    scales: {
+      x: {
+        title: {
+          display: true,
+          text: 'Timestamps', // X-axis label
+        },
+        // ... other x-axis configurations like ticks, etc.
+      },
+      y: {
+        title: {
+          display: true,
+          text: 'Quantity', // Y-axis label
+        },
+        beginAtZero: true, // Common option to start the y-axis at zero
+        // ... other y-axis configurations
+      },
+    },
   };
-
   return (
     <>
       {meta && (
@@ -65,7 +80,7 @@ function ForecastTab({ data, meta, loading }) {
             {data.map((item, i) => (
               <tr key={i}>
                 <td>{item.date}</td>
-                <td>{item.predicted_sales}</td>
+                <td>{item.predicted_sales} units </td>
               </tr>
             ))}
           </tbody>

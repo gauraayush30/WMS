@@ -88,7 +88,7 @@ function ReplenishmentTab({
             <span className="rep-card-icon">📦</span>
             <span className="rep-card-label">Order Quantity</span>
             <span className="rep-card-value">
-              {repRecommendation.order_quantity}
+              {repRecommendation.order_quantity} units
             </span>
           </div>
 
@@ -110,7 +110,7 @@ function ReplenishmentTab({
             <span className="rep-card-icon">📊</span>
             <span className="rep-card-label">Projected Stock</span>
             <span className="rep-card-value">
-              {repRecommendation.projected_stock_at_lead_time}
+              {repRecommendation.projected_stock_at_lead_time} units
             </span>
           </div>
         </div>
@@ -183,10 +183,10 @@ function ReplenishmentTab({
             <div className="rep-settings-grid">
               {[
                 { label: "Lead Time", value: `${repSettings.lead_time_days} days`, icon: "⏱" },
-                { label: "Min Order Qty", value: repSettings.min_order_qty, icon: "📋" },
-                { label: "Reorder Point", value: repSettings.reorder_point, icon: "🔻" },
-                { label: "Safety Stock", value: repSettings.safety_stock, icon: "🛡" },
-                { label: "Target Stock", value: repSettings.target_stock_level, icon: "🎯" },
+                { label: "Min Order Qty", value: `${repSettings.min_order_qty} units`, icon: "📋" },
+                { label: "Reorder Point", value: `${repSettings.reorder_point} units`, icon: "🔻" },
+                { label: "Safety Stock", value: `${repSettings.safety_stock} units`, icon: "🛡" },
+                { label: "Target Stock", value: `${repSettings.target_stock_level} units`, icon: "🎯" },
               ].map((item) => (
                 <div className="rep-setting-item" key={item.label}>
                   <span className="rep-setting-icon">{item.icon}</span>

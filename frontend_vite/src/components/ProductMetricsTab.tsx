@@ -214,11 +214,25 @@ function ProductMetricsTab() {
           },
         },
       },
+      title: {
+        display: true,
+        text: "Product Metrics",
+      },
     },
     scales: {
       y: {
         beginAtZero: true,
         ticks: { stepSize: 1 },
+        title: {
+          display: true,
+          text: "Quantity",
+        },
+      },
+      x: {
+        title: {
+          display: true,
+          text: "SKUs",
+        },
       },
     },
   };
@@ -330,11 +344,11 @@ function ProductMetricsTab() {
             </div>
             <div className="card">
               <span className="card-label">Total Sales (all SKUs)</span>
-              <span className="card-value">{totalSalesAll}</span>
+              <span className="card-value">{totalSalesAll} units</span>
             </div>
             <div className="card">
               <span className="card-label">Total Purchases (all SKUs)</span>
-              <span className="card-value">{totalPurchasesAll}</span>
+              <span className="card-value">{totalPurchasesAll} units</span>
             </div>
           </div>
 
@@ -403,8 +417,8 @@ function ProductMetricsTab() {
                   >
                     <td>{m.sku_id}</td>
                     <td>{m.sku_name}</td>
-                    <td>{m.total_sales}</td>
-                    <td>{m.total_purchases}</td>
+                    <td>{m.total_sales} units</td>
+                    <td>{m.total_purchases} units</td>
                   </tr>
                 ))}
               </tbody>
@@ -519,9 +533,14 @@ function ProductMetricsTab() {
                           },
                         },
                       },
+                        title: {
+                          display: true,
+                          text: "Actual vs Predicted Sales",
+                        },
                     },
                     scales: {
-                      y: { beginAtZero: true },
+                      y: { beginAtZero: true, ticks: { stepSize: 1 }, title: { display: true, text: "Quantity" } },
+                      x: { title: { display: true, text: "SKUs" } },
                     },
                   }}
                 />
@@ -546,8 +565,8 @@ function ProductMetricsTab() {
                       <tr key={a.sku_id}>
                         <td>{a.sku_id}</td>
                         <td>{a.sku_name}</td>
-                        <td>{a.total_actual_sales}</td>
-                        <td>{a.total_predicted_sales}</td>
+                        <td>{a.total_actual_sales} units</td>
+                        <td>{a.total_predicted_sales} units</td>
                         <td>{a.mae}</td>
                         <td>{a.mape}%</td>
                         <td>
